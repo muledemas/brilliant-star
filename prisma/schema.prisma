@@ -1,0 +1,112 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// --- Better Auth core tables ---
+// Shape follows Better Auth's Prisma adapter requirements:
+// https://www.better-auth.com/docs/adapters/prisma
+
+model User {
+  id            String   @id @default(cuid())
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // App-specific fields (exposed to Better Auth via additionalFields).
+  // `input: false` on both fields keeps them out of client-writable
+  // sign-up/update payloads; they are only ever set server-side (seed script).
+  role     String  @default("parent") // "parent" | "center_manager"
+  centerId String? // set for center_manager users only
+
+  center Center? @relation("CenterManagers", fields: [centerId], references: [id])
+  child  Child?  @relation("ParentChild")
+
+  sessions Session[]
+  accounts Account[]
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@map("account")
+}
+
+model Verification {
+  id         String    @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime? @default(now())
+  updatedAt  DateTime? @updatedAt
+
+  @@map("verification")
+}
+
+// --- Domain tables ---
+
+model Center {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  managers User[]  @relation("CenterManagers")
+  children Child[]
+
+  @@map("center")
+}
+
+model Child {
+  id          String   @id @default(cuid())
+  name        String
+  dateOfBirth DateTime
+  healthNote  String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  centerId String
+  center   Center @relation(fields: [centerId], references: [id], onDelete: Cascade)
+
+  // One parent user per child, and one child per parent user (matches the
+  // task: "a parent ... can see only their own one child").
+  parentId String @unique
+  parent   User   @relation("ParentChild", fields: [parentId], references: [id], onDelete: Cascade)
+
+  @@map("child")
+}
